@@ -19,7 +19,10 @@ dependencies:
   - libopencv
   - cgal-cpp
   - blosc               # Blosc 1.x
+  - c-blosc2
   - libtiff
+  - libpng
+  - libjpeg-turbo
   - libcurl
   - nlohmann_json
   - sqlite
@@ -29,7 +32,7 @@ dependencies:
   - zlib
   - mimalloc
   - python
-  - llvm-openmp         # real OpenMP for clang (VC_CLANG_OPENMP=ON)
+  - llvm-openmp         # real OpenMP for clang (see build-vc3d-native.sh)
   # flatboi / PaStiX
   - gfortran
   - scotch=*=int32*     # PaStiX is built with 32-bit integers

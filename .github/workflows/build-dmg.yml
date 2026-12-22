@@ -75,7 +75,7 @@ jobs:
         run: |
           git init -q villa
           git -C villa remote add origin https://github.com/ScrollPrize/villa.git
-          git -C villa sparse-checkout set volume-cartographer vc_object_store
+          git -C villa sparse-checkout set volume-cartographer vc_object_store vc_reader spiral-fitting vesuvius/src/vc3d_fiber_format
           git -C villa fetch -q --depth 1 --filter=blob:none origin "${{ steps.villa.outputs.sha }}"
           git -C villa checkout -q FETCH_HEAD
           git -C villa apply ../patches/intel-mac-conda.patch

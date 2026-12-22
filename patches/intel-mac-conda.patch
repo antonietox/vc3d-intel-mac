@@ -1,55 +1,19 @@
-diff --git a/volume-cartographer/CMakeLists.txt b/volume-cartographer/CMakeLists.txt
-index 6962201..2a24d1b 100644
---- a/volume-cartographer/CMakeLists.txt
-+++ b/volume-cartographer/CMakeLists.txt
-@@ -649,7 +649,8 @@ if(NOT TARGET vc_delta3d::vc_delta3d)
-     vc_fetch_delta3d()
- endif()
- 
--if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" OR MSVC)
-+option(VC_CLANG_OPENMP "Use real OpenMP (libomp) with Clang instead of the no-op shim" OFF)
-+if((CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND NOT VC_CLANG_OPENMP) OR MSVC)
-     # Clang and MSVC both use the no-op OpenMP shim: -fopenmp / -openmp is never
-     # enabled, so every `#pragma omp` is ignored and the omp_*() runtime calls
-     # resolve to the inline stubs in core/openmp_stub/omp.h. These builds run the
-@@ -658,8 +659,13 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" OR MSVC)
-     # silences the resulting unknown-pragma C4068 in the compiler-family block.)
-     include_directories(${CMAKE_SOURCE_DIR}/core/openmp_stub)
-     add_library(openmp_stub INTERFACE)
--    add_library(OpenMP::OpenMP_CXX ALIAS openmp_stub)
--    add_library(OpenMP::OpenMP_C  ALIAS openmp_stub)
-+    # Intel-mac conda build: a dependency config may already define these.
-+    if(NOT TARGET OpenMP::OpenMP_CXX)
-+        add_library(OpenMP::OpenMP_CXX ALIAS openmp_stub)
-+    endif()
-+    if(NOT TARGET OpenMP::OpenMP_C)
-+        add_library(OpenMP::OpenMP_C  ALIAS openmp_stub)
-+    endif()
- else()
-     find_package(OpenMP REQUIRED)
- endif()
 diff --git a/volume-cartographer/apps/VC3D/CMakeLists.txt b/volume-cartographer/apps/VC3D/CMakeLists.txt
-index 1fdee3d..6900731 100644
+index 19fa82c..d4e5703 100644
 --- a/volume-cartographer/apps/VC3D/CMakeLists.txt
 +++ b/volume-cartographer/apps/VC3D/CMakeLists.txt
-@@ -22,6 +22,10 @@ set(srcs
-     SurfaceCatalog.hpp
-     FiberCollectionController.hpp
+@@ -31,2 +31,6 @@ set(srcs
      FiberDisplayOptions.hpp
 +    FlowLayout.cpp
 +    FlowLayout.hpp
 +    SystemMemory.cpp
 +    SystemMemory.hpp
      FiberOverlayColors.hpp
-     fibers3d/Fiber3DScene.hpp
-     fibers3d/Fiber3DData.cpp
 diff --git a/volume-cartographer/apps/VC3D/CWindow.cpp b/volume-cartographer/apps/VC3D/CWindow.cpp
-index 3771b08..1932fa9 100644
+index de4c1ea..a46c82e 100644
 --- a/volume-cartographer/apps/VC3D/CWindow.cpp
 +++ b/volume-cartographer/apps/VC3D/CWindow.cpp
-@@ -1118,12 +1118,8 @@ CWindow::CWindow(size_t cacheSizeGB, bool debugDownloadQueue) :
-                 }
-             });
+@@ -1118,8 +1118,4 @@ CWindow::CWindow(size_t cacheSizeGB) :
  
 -    if (_statusDockPanelHost) {
 -        if (auto* statusDockBar = _statusDockPanelHost->takeBarWidget()) {
@@ -60,8 +24,6 @@ index 3771b08..1932fa9 100644
 +    // The panel bar stays in its own row above the status bar (inside
 +    // StatusDockPanelHost), where it can wrap; QStatusBar would squeeze it.
  
-     _statusMessageLabel = new QLabel(this);
-     _statusMessageLabel->setObjectName(QStringLiteral("statusMessageLabel"));
 diff --git a/volume-cartographer/apps/VC3D/FlowLayout.cpp b/volume-cartographer/apps/VC3D/FlowLayout.cpp
 new file mode 100644
 index 0000000..ed6f114
@@ -243,41 +205,28 @@ index 0000000..b8ec31f
 +    int _vSpace;
 +};
 diff --git a/volume-cartographer/apps/VC3D/SettingsDialog.cpp b/volume-cartographer/apps/VC3D/SettingsDialog.cpp
-index e104613..af24874 100644
+index 6e30627..cbfbc5d 100644
 --- a/volume-cartographer/apps/VC3D/SettingsDialog.cpp
 +++ b/volume-cartographer/apps/VC3D/SettingsDialog.cpp
-@@ -1,6 +1,7 @@
- #include "SettingsDialog.hpp"
- 
+@@ -4,2 +4,3 @@
  #include "VCSettings.hpp"
 +#include "SystemMemory.hpp"
- #include "vc/core/render/PersistentZarrCacheBudget.hpp"
- #include "vc/core/render/ChunkCache.hpp"
  #include "vc/core/types/VolumePkg.hpp"
-@@ -63,7 +64,7 @@ SettingsDialog::SettingsDialog(QWidget *parent)
-     chkEnableFileWatching->setChecked(settings.value(perf::ENABLE_FILE_WATCHING, perf::ENABLE_FILE_WATCHING_DEFAULT).toBool());
- 
+@@ -53,3 +54,3 @@ SettingsDialog::SettingsDialog(QWidget *parent)
      // Cache settings
 -    spinRamCacheSizeGB->setValue(settings.value(perf::RAM_CACHE_SIZE_GB, perf::RAM_CACHE_SIZE_GB_DEFAULT).toInt());
 +    spinRamCacheSizeGB->setValue(settings.value(perf::RAM_CACHE_SIZE_GB, vc3d::defaultRamCacheSizeGB()).toInt());
-     spinViewerSurfaceCacheGB->setValue(
-         settings.value(viewer_cache::SURFACE_CACHE_GB,
-                        viewer_cache::SURFACE_CACHE_GB_DEFAULT).toInt());
+     spinSurfaceGeometryCacheGB->setValue(
 diff --git a/volume-cartographer/apps/VC3D/StatusDockPanelHost.cpp b/volume-cartographer/apps/VC3D/StatusDockPanelHost.cpp
-index b6b0578..96470ae 100644
+index a9f955d..388dd50 100644
 --- a/volume-cartographer/apps/VC3D/StatusDockPanelHost.cpp
 +++ b/volume-cartographer/apps/VC3D/StatusDockPanelHost.cpp
-@@ -1,5 +1,7 @@
- #include "StatusDockPanelHost.hpp"
+@@ -2,2 +2,4 @@
  
 +#include "FlowLayout.hpp"
 +
  #include "VCSettings.hpp"
- 
- #include <QApplication>
-@@ -90,10 +92,10 @@ StatusDockPanelHost::StatusDockPanelHost(QWidget* centralWidget, QWidget* parent
-     _barFrame = new QFrame(this);
-     _barFrame->setObjectName(QStringLiteral("statusDockBar"));
+@@ -92,6 +94,6 @@ StatusDockPanelHost::StatusDockPanelHost(QWidget* centralWidget, QWidget* parent
      _barFrame->setFrameShape(QFrame::NoFrame);
 -    _barLayout = new QHBoxLayout(_barFrame);
 +    // Wrap the panel buttons onto extra rows instead of squeezing them: with
@@ -287,48 +236,30 @@ index b6b0578..96470ae 100644
 -    _barLayout->setSpacing(4);
 -    _barLayout->addStretch(1);
      _layout->addWidget(_barFrame, 0);
- 
-     setStyleSheet(QStringLiteral(
-@@ -222,7 +224,7 @@ void StatusDockPanelHost::addDock(QDockWidget* dock)
-     item.pinButton = pin;
-     _items.push_back(item);
+@@ -230,3 +232,3 @@ void StatusDockPanelHost::addDock(QDockWidget* dock)
      _stack->addWidget(page);
 -    _barLayout->insertWidget(std::max(0, _barLayout->count() - 1), button);
 +    _barLayout->insertWidget(_barLayout->count(), button);
      button->setVisible(item.visibleInBar);
- 
-     if (QAction* action = dock->toggleViewAction()) {
-@@ -877,7 +879,7 @@ void StatusDockPanelHost::rebuildBarLayout()
-     }
-     for (const Item& item : _items) {
+@@ -909,3 +911,3 @@ void StatusDockPanelHost::rebuildBarLayout()
          if (item.button) {
 -            _barLayout->insertWidget(std::max(0, _barLayout->count() - 1), item.button);
 +            _barLayout->insertWidget(_barLayout->count(), item.button);
          }
-     }
- }
 diff --git a/volume-cartographer/apps/VC3D/StatusDockPanelHost.hpp b/volume-cartographer/apps/VC3D/StatusDockPanelHost.hpp
-index 733d5e7..213a534 100644
+index f6059a7..74a5535 100644
 --- a/volume-cartographer/apps/VC3D/StatusDockPanelHost.hpp
 +++ b/volume-cartographer/apps/VC3D/StatusDockPanelHost.hpp
-@@ -9,7 +9,7 @@
- 
- class QDockWidget;
+@@ -12,3 +12,3 @@ class QDockWidget;
  class QFrame;
 -class QHBoxLayout;
 +class FlowLayout;
  class QPushButton;
- class QStackedWidget;
- class QToolButton;
-@@ -92,7 +92,7 @@ private:
-     QFrame* _panelFrame{nullptr};
-     QStackedWidget* _stack{nullptr};
+@@ -101,3 +101,3 @@ private:
      QFrame* _barFrame{nullptr};
 -    QHBoxLayout* _barLayout{nullptr};
 +    FlowLayout* _barLayout{nullptr};
      std::vector<Item> _items;
-     int _currentIndex{-1};
-     bool _positioningPanel{false};
 diff --git a/volume-cartographer/apps/VC3D/SystemMemory.cpp b/volume-cartographer/apps/VC3D/SystemMemory.cpp
 new file mode 100644
 index 0000000..239a091
@@ -414,53 +345,37 @@ index 0000000..bc83415
 +
 +}  // namespace vc3d
 diff --git a/volume-cartographer/apps/VC3D/VCAppMain.cpp b/volume-cartographer/apps/VC3D/VCAppMain.cpp
-index 4215416..938f9c4 100644
+index 075eb1f..fe36f0e 100644
 --- a/volume-cartographer/apps/VC3D/VCAppMain.cpp
 +++ b/volume-cartographer/apps/VC3D/VCAppMain.cpp
-@@ -17,6 +17,7 @@
- #include "SshPrompts.hpp"
- #include "agent_bridge/AgentBridgeServer.hpp"
+@@ -19,2 +19,3 @@
  #include "VCSettings.hpp"
 +#include "SystemMemory.hpp"
  #include "vc/core/Version.hpp"
- #include <QSettings>
- #include "vc/core/render/ChunkCache.hpp"
-@@ -460,7 +461,7 @@ auto main(int argc, char* argv[]) -> int
-     {
-         using namespace vc3d::settings;
+@@ -424,3 +425,3 @@ auto main(int argc, char* argv[]) -> int
          QSettings settings(vc3d::settingsFilePath(), QSettings::IniFormat);
 -        cacheSizeGB = settings.value(perf::RAM_CACHE_SIZE_GB, perf::RAM_CACHE_SIZE_GB_DEFAULT).toULongLong();
 +        cacheSizeGB = settings.value(perf::RAM_CACHE_SIZE_GB, vc3d::defaultRamCacheSizeGB()).toULongLong();
-         automaticDownloadParallelism = settings.value(
-             perf::REMOTE_DOWNLOAD_AUTOMATIC,
-             perf::REMOTE_DOWNLOAD_AUTOMATIC_DEFAULT).toBool();
+     }
 diff --git a/volume-cartographer/cmake/MacPackaging.cmake b/volume-cartographer/cmake/MacPackaging.cmake
-index 9f7e2ea..64c81fb 100644
+index bf91e41..339f8cc 100644
 --- a/volume-cartographer/cmake/MacPackaging.cmake
 +++ b/volume-cartographer/cmake/MacPackaging.cmake
-@@ -33,6 +33,10 @@ string(REGEX MATCH "^[0-9]+" VC_MACOS_MIN_VERSION "${_vc_host_macos}")
- if(NOT VC_MACOS_MIN_VERSION)
-     message(FATAL_ERROR "Could not determine the macOS host version")
+@@ -35,2 +35,6 @@ if(NOT VC_MACOS_MIN_VERSION)
  endif()
 +# Intel-mac conda build: dependencies target older macOS than the build host.
 +if(VC_MACOS_MIN_VERSION_OVERRIDE)
 +    set(VC_MACOS_MIN_VERSION "${VC_MACOS_MIN_VERSION_OVERRIDE}")
 +endif()
  configure_file("${CMAKE_SOURCE_DIR}/cmake/MacOSBundleInfo.plist.in"
-     "${CMAKE_BINARY_DIR}/Info.plist" @ONLY)
- install(FILES "${CMAKE_BINARY_DIR}/Info.plist"
 diff --git a/volume-cartographer/core/CMakeLists.txt b/volume-cartographer/core/CMakeLists.txt
-index aaf3286..d9c6679 100644
+index 6181870..658b075 100644
 --- a/volume-cartographer/core/CMakeLists.txt
 +++ b/volume-cartographer/core/CMakeLists.txt
-@@ -26,6 +26,7 @@ add_library(vc_core
-         src/VoxelSizeMetadata.cpp
+@@ -32,2 +32,3 @@ add_library(vc_core
          src/SparseChunkSpool.cpp
-         src/Slicing.cpp
 +        src/OpenMPDefaults.cpp
-         src/Compositing.cpp
          src/PlaneSurface.cpp
-         src/Surface.cpp
 diff --git a/volume-cartographer/core/src/OpenMPDefaults.cpp b/volume-cartographer/core/src/OpenMPDefaults.cpp
 new file mode 100644
 index 0000000..ee7a051

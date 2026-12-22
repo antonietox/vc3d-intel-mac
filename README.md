@@ -41,7 +41,7 @@ Compared with the official macOS build (which only exists for Apple Silicon):
 | | Official (`build_macos.sh`) | This build |
 |---|---|---|
 | CPU | arm64 | **x86_64** (`-march=x86-64-v3`) |
-| Multithreading in VC3D's own code | OpenMP replaced by a no-op shim on Clang: 112 parallel regions run on one core | **Real OpenMP** (`libomp`), all cores |
+| Multithreading in VC3D's own code | OpenMP (`libomp`) | OpenMP (`libomp`) |
 | Panel buttons at the bottom of the window | squeezed into the status bar; labels clipped on 13–15" screens | **own row that wraps**; full labels |
 | Default RAM cache | 10 GB | a third of installed RAM (2–10 GB) |
 | `flatboi` | built | built (PaStiX, Scotch, OpenBLAS from conda-forge) |
@@ -56,7 +56,7 @@ Compared with the official macOS build (which only exists for Apple Silicon):
 
 | | Wall time |
 |---|---|
-| OpenMP shim (as in the official macOS build) | 21.5 / 20.7 / 19.2 s |
+| OpenMP shim (as in the official macOS build at the time, October 2026) | 21.5 / 20.7 / 19.2 s |
 | This build (OpenMP, `libomp` blocktime 0) | 20.5 / 15.7 / 15.3 s |
 
 About 25% faster for the same CPU time. This render is mostly bound by reading chunks; compute-heavier paths (segment growth, normal grids) have more parallel work but were not benchmarked here. Idle `libomp` workers are told to sleep immediately, since spinning tripled CPU time without speeding anything up; set `KMP_BLOCKTIME` to override.
@@ -86,7 +86,7 @@ MAMBA_ROOT_PREFIX=$PWD/mamba ./bin/micromamba create -y -p $PWD/env -f environme
 
 # 2. villa source (only the folders VC3D needs) + this repo's patch
 git clone --depth 1 --filter=blob:none --sparse https://github.com/ScrollPrize/villa.git
-git -C villa sparse-checkout set volume-cartographer vc_object_store
+git -C villa sparse-checkout set volume-cartographer vc_object_store vc_reader spiral-fitting vesuvius/src/vc3d_fiber_format
 git -C villa apply ../patches/intel-mac-conda.patch
 
 # 3. configure, compile, package
@@ -104,8 +104,8 @@ JOBS=6 ./build-vc3d-native.sh all
 
 `patches/intel-mac-conda.patch`, against villa `volume-cartographer/`:
 
-- **Packaging (needed on Intel):** skips the per-file signature of the main `VC3D` executable, which the bundle-level signature covers anyway. On x86_64 the linker doesn't ad-hoc sign the `vc_*` tools (arm64's does), so signing `VC3D` first fails with "code object is not signed at all". Also adds `VC_MACOS_MIN_VERSION_OVERRIDE`.
-- **Build:** a `VC_CLANG_OPENMP` option that uses real OpenMP with Clang (plus `core/src/OpenMPDefaults.cpp` for the blocktime), and a guard for `OpenMP::` alias targets a conda dependency already defines.
+- **Packaging:** adds `VC_MACOS_MIN_VERSION_OVERRIDE`.
+- **OpenMP:** `core/src/OpenMPDefaults.cpp` sets the `libomp` blocktime to 0. OpenMP itself is upstream now; the build script points it at conda's `libomp`.
 - **UI:** `FlowLayout` for the panel bar (`StatusDockPanelHost`), kept in its own row instead of the status bar.
 - **Defaults:** `SystemMemory` helper; the RAM cache default follows installed memory.
 

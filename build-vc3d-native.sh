@@ -21,7 +21,24 @@ export CMAKE_PREFIX_PATH="$ENV"
 CC="$ENV/bin/x86_64-apple-darwin13.4.0-clang"
 CXX="$ENV/bin/x86_64-apple-darwin13.4.0-clang++"
 
+# vc_reader needs moodycamel's header-only queue, which conda-forge does not
+# package: install a pinned release into the environment.
+CONCURRENTQUEUE_TAG=v1.0.4
+concurrentqueue() {
+  [ -f "$ENV/.concurrentqueue-$CONCURRENTQUEUE_TAG" ] && return
+  local tmp
+  tmp="$(mktemp -d)"
+  git clone -q --depth 1 --branch "$CONCURRENTQUEUE_TAG" \
+    https://github.com/cameron314/concurrentqueue.git "$tmp/src"
+  cmake -G Ninja -S "$tmp/src" -B "$tmp/build" -DCMAKE_INSTALL_PREFIX="$ENV" \
+    -DCMAKE_C_COMPILER="$CC" -DCMAKE_CXX_COMPILER="$CXX" -DCMAKE_OSX_SYSROOT="$SDKROOT"
+  cmake --install "$tmp/build"
+  rm -rf "$tmp"
+  touch "$ENV/.concurrentqueue-$CONCURRENTQUEUE_TAG"
+}
+
 configure() {
+  concurrentqueue
   cmake -G Ninja -S "$SRC" -B "$BUILD" \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_C_COMPILER="$CC" \
@@ -34,7 +51,8 @@ configure() {
     -DCMAKE_Fortran_COMPILER="$ENV/bin/x86_64-apple-darwin13.4.0-gfortran" \
     -DBLA_VENDOR=Generic \
     -DVC_TESTING=OFF \
-    -DVC_CLANG_OPENMP=ON \
+    -DVC_LIBOMP_INCLUDE_DIR="$ENV/include" \
+    -DVC_LIBOMP_LIBRARY="$ENV/lib/libomp.dylib" \
     -DVC_MACOS_MIN_VERSION_OVERRIDE=13.3
 }
 
